@@ -1,35 +1,25 @@
 #!/usr/bin/env bash
-set -e
+# gh sync-user — set the current repo's git user.name/user.email
+# to the account currently authenticated with the gh CLI.
+set -euo pipefail
 
-echo "Hello gh-sync-user!"
+if ! git rev-parse --is-inside-work-tree > /dev/null 2>&1; then
+  echo "gh sync-user: not inside a git repository" >&2
+  exit 1
+fi
 
-# Snippets to help get started:
+user_tsv=$(gh api user --jq '[.login, (.id|tostring), (.name // ""), (.email // "")] | @tsv') || {
+  echo "gh sync-user: could not fetch the authenticated user — are you logged in? (gh auth status)" >&2
+  exit 1
+}
+IFS=$'\t' read -r login uid name email <<< "$user_tsv"
 
-# Determine if an executable is in the PATH
-# if ! type -p ruby >/dev/null; then
-#   echo "Ruby not found on the system" >&2
-#   exit 1
-# fi
+# Private profiles return no name/email; fall back to the login and
+# GitHub's noreply address so commits still attribute to the account.
+[ -z "$name" ] && name=$login
+[ -z "$email" ] && email="${uid}+${login}@users.noreply.github.com"
 
-# Pass arguments through to another command
-# gh issue list "$@" -R cli/cli
+git config user.name "$name"
+git config user.email "$email"
 
-# Using the gh api command to retrieve and format information
-# QUERY='
-#   query($endCursor: String) {
-#     viewer {
-#       repositories(first: 100, after: $endCursor) {
-#         nodes {
-#           nameWithOwner
-#           stargazerCount
-#         }
-#       }
-#     }
-#   }
-# '
-# TEMPLATE='
-#   {{- range $repo := .data.viewer.repositories.nodes -}}
-#     {{- printf "name: %s - stargazers: %v\n" $repo.nameWithOwner $repo.stargazerCount -}}
-#   {{- end -}}
-# '
-# exec gh api graphql -f query="${QUERY}" --paginate --template="${TEMPLATE}"
+echo "✓ $(basename "$(git rev-parse --show-toplevel)") → user.name=\"$name\" user.email=\"$email\""
